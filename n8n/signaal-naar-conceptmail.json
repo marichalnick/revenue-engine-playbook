@@ -1,0 +1,311 @@
+{
+  "name": "Revenue Engine: signaal naar conceptmail",
+  "nodes": [
+    {
+      "id": "efb4edf1-3fb6-4607-9ffe-f4f37ecf5f34",
+      "name": "Signaal binnen",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "revenue-engine-signaal",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "e4b14a6c-bd8e-4c7d-b52f-c04f130532c3"
+    },
+    {
+      "id": "a5f94354-d03e-4c96-8dc6-6d72a47fb95e",
+      "name": "Conceptmail met Claude",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-sonnet-5-5"
+        },
+        "messages": {
+          "values": [
+            {
+              "role": "user",
+              "content": "=Bedrijf: {{ $json.body?.bedrijf ?? $json.bedrijf }}\nWebsite: {{ $json.body?.website ?? $json.website }}\nSignaal: {{ $json.body?.signaal ?? $json.signaal }}\nBron: {{ $json.body?.bron_url ?? $json.bron_url }}\nRol ontvanger: {{ $json.body?.contact_rol ?? $json.contact_rol }}"
+            }
+          ]
+        },
+        "simplify": true,
+        "options": {
+          "maxTokens": 4000,
+          "system": "Je schrijft een eerste conceptmail (first touch) voor een kleine B2B-dienst die softwarebedrijven helpt met outbound en pipeline. Taal: Nederlands, tenzij de website of het signaal duidelijk Engelstalig is; dan Engels. Maximaal 90 woorden in de mailtekst. Verwijs concreet naar het signaal (wat er gebeurde) en stem de boodschap af op de rol van de ontvanger. Regels: geen valse claims, geen verzonnen klanten, cijfers, resultaten of eerdere contacten, doe niet alsof je het bedrijf goed kent, geen vleierij, geen em dashes. Eindig met één eenvoudige vraag, geen harde vraag naar een meeting. Geen aanhef met naam (die kennen we niet), geen handtekening. Antwoord uitsluitend met geldige JSON zonder codeblok: {\"taal\": \"nl\" of \"en\", \"onderwerp\": \"max 6 woorden\", \"conceptmail\": \"tekst\"}."
+        }
+      },
+      "credentials": {}
+    },
+    {
+      "id": "074b48ba-918e-44b2-a9a7-f6200f8847bd",
+      "name": "Review-rij opbouwen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Concept van Claude uitlezen, woorden tellen en de compliance-vlag toevoegen. Er wordt niets verstuurd.\nconst text = ($json.content || []).filter(b => b.type === 'text').map(b => b.text).join('') || $json.merged_response || '';\nconst m = text.match(/\\{[\\s\\S]*\\}/);\nif (!m) throw new Error('Claude gaf geen JSON terug: ' + text.slice(0, 200));\nconst c = JSON.parse(m[0]);\nconst s = $('Signaal binnen').item.json;\nconst b = s.body ?? s;\nconst woorden = String(c.conceptmail || '').trim().split(/\\s+/).filter(Boolean).length;\nreturn { json: {\n  datum: $now.setZone('Europe/Brussels').toISO(),\n  bedrijf: b.bedrijf ?? '',\n  website: b.website ?? '',\n  signaal: b.signaal ?? '',\n  bron_url: b.bron_url ?? '',\n  contact_rol: b.contact_rol ?? '',\n  taal: c.taal ?? '',\n  onderwerp: c.onderwerp ?? '',\n  conceptmail: c.conceptmail ?? '',\n  woorden,\n  te_lang: woorden > 90 ? 'ja' : 'nee',\n  compliance_check: 'Controleer het adres voor verzending: koude e-mail naar een persoonlijk werkadres (bv. voornaam.naam@bedrijf.be) vereist in België voorafgaande toestemming (art. XII.13 WER). Gebruik een generiek adres (info@, sales@) of vraag eerst toestemming via een ander kanaal.',\n  status: 'ter review, niet verzonden'\n} };\n"
+      }
+    },
+    {
+      "id": "5d6361cb-b72b-4dcd-acab-d38bdf50cb75",
+      "name": "Naar reviewsheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "authentication": "oAuth2",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Revenue Engine conceptmails"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Blad1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "schema": [
+            {
+              "id": "datum",
+              "displayName": "datum",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "bedrijf",
+              "displayName": "bedrijf",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "signaal",
+              "displayName": "signaal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "bron_url",
+              "displayName": "bron_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contact_rol",
+              "displayName": "contact_rol",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "taal",
+              "displayName": "taal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "onderwerp",
+              "displayName": "onderwerp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "conceptmail",
+              "displayName": "conceptmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "woorden",
+              "displayName": "woorden",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "te_lang",
+              "displayName": "te_lang",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "compliance_check",
+              "displayName": "compliance_check",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {}
+    },
+    {
+      "id": "b16a3ca6-24e2-404f-a148-871336cecaf5",
+      "name": "Antwoord concept",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Review-rij opbouwen').item.json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "d456787b-25fa-49bf-be73-87ad84b2c4f9",
+      "name": "Notitie 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        -340
+      ],
+      "parameters": {
+        "content": "## Revenue Engine: signaal naar conceptmail\nPOST `{ bedrijf, website, signaal, bron_url, contact_rol }` (bijvoorbeeld vanuit de Signal Monitor).\nClaude schrijft een first-touch concept van maximaal 90 woorden dat naar het signaal verwijst, zonder valse claims. De rij komt in de reviewsheet. **Er wordt nooit iets verstuurd.**\nCompliance: koude e-mail naar een persoonlijk werkadres in België vraagt voorafgaande toestemming (art. XII.13 WER). Gebruik een generiek adres of vraag eerst toestemming.",
+        "color": 4,
+        "width": 540,
+        "height": 280
+      }
+    }
+  ],
+  "connections": {
+    "Signaal binnen": {
+      "main": [
+        [
+          {
+            "node": "Conceptmail met Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conceptmail met Claude": {
+      "main": [
+        [
+          {
+            "node": "Review-rij opbouwen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review-rij opbouwen": {
+      "main": [
+        [
+          {
+            "node": "Naar reviewsheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Naar reviewsheet": {
+      "main": [
+        [
+          {
+            "node": "Antwoord concept",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Europe/Brussels",
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
